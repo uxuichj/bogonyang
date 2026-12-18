@@ -1,0 +1,52 @@
+name: 빌드 및 배포
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 픽셀 글꼴(갈무리) 받기
+        run: |
+          npm pack galmuri@2.40.3 --silent
+          tar xzf galmuri-2.40.3.tgz
+          mkdir -p fonts
+          cp package/dist/Galmuri11.ttf package/dist/Galmuri11-Bold.ttf package/ofl.md fonts/
+
+      - name: 버전 정보 넣기
+        run: |
+          cat > Sources/Version.swift <<SWIFT
+          let APP_VERSION = "${{ github.run_number }}"
+          let APP_REPO = "${{ github.repository }}"
+          SWIFT
+
+      - name: Mac 앱 빌드 (Apple Silicon + Intel)
+        run: |
+          mkdir -p out/bogonyang
+          xcrun swiftc -O -swift-version 5 -target arm64-apple-macos12 Sources/*.swift -o out/arm64
+          xcrun swiftc -O -swift-version 5 -target x86_64-apple-macos12 Sources/*.swift -o out/x86_64
+          lipo -create out/arm64 out/x86_64 -output out/bogonyang/DeskPet
+          codesign --force -s - out/bogonyang/DeskPet
+          cp fonts/Galmuri11.ttf fonts/Galmuri11-Bold.ttf config.default.json out/bogonyang/
+          cp fonts/ofl.md out/bogonyang/Galmuri-OFL.md
+          cd out && zip -qr bogonyang.zip bogonyang
+          echo "${{ github.run_number }}" > version.txt
+          sed "s#__REPO__#${{ github.repository }}#g" ../install.sh > install.sh
+
+      - name: 릴리스 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" \
+            out/bogonyang.zip out/version.txt out/install.sh \
+            --title "보고냥 v${{ github.run_number }}" \
+            --notes "자동 빌드 v${{ github.run_number }}" \
+            --latest
