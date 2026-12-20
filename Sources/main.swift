@@ -51,11 +51,13 @@ struct Config: Codable, Equatable {
     var max_snooze: Int = 6
     var skip_after: String = "20:00"
     var cat: String = "cheese"
+    var lunch_enabled: Bool = true
+    var lunch_time: String = "11:40"
     var reminders: [Reminder] = []
     var holidays: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case title, notify_at, snooze_minutes, max_snooze, skip_after, cat, reminders, holidays
+        case title, notify_at, snooze_minutes, max_snooze, skip_after, cat, lunch_enabled, lunch_time, reminders, holidays
     }
 
     init() {}
@@ -68,10 +70,73 @@ struct Config: Codable, Equatable {
         max_snooze = (try? c.decode(Int.self, forKey: .max_snooze)) ?? 6
         skip_after = (try? c.decode(String.self, forKey: .skip_after)) ?? "20:00"
         cat = (try? c.decode(String.self, forKey: .cat)) ?? "cheese"
+        lunch_enabled = (try? c.decode(Bool.self, forKey: .lunch_enabled)) ?? true
+        lunch_time = (try? c.decode(String.self, forKey: .lunch_time)) ?? "11:40"
         reminders = (try? c.decode([Reminder].self, forKey: .reminders)) ?? []
         holidays = (try? c.decode([String].self, forKey: .holidays)) ?? []
     }
 }
+
+// MARK: - 점심 추천 (알파브라더스 서울지사 · 공항대로45길 71 기준 700m)
+
+struct LunchPlace: Identifiable, Equatable {
+    var id: String { name }
+    let name: String
+    let category: String
+    let meters: Int
+    let walk: Int
+
+    var naverURL: URL? {
+        let q = "\(name) 서울 강서구".addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        return URL(string: "https://map.naver.com/p/search/\(q)")
+    }
+}
+
+let LUNCH_PLACES: [LunchPlace] = [
+    LunchPlace(name: "콩두 본점", category: "한식", meters: 40, walk: 1),
+    LunchPlace(name: "박가부대찌개", category: "부대찌개", meters: 150, walk: 3),
+    LunchPlace(name: "등촌샤브칼국수 가양역점", category: "샤브칼국수", meters: 170, walk: 3),
+    LunchPlace(name: "라향각 마라탕", category: "마라탕", meters: 170, walk: 3),
+    LunchPlace(name: "만복식당", category: "한식", meters: 180, walk: 3),
+    LunchPlace(name: "수정식당", category: "백반", meters: 190, walk: 4),
+    LunchPlace(name: "앤드버거", category: "버거", meters: 190, walk: 4),
+    LunchPlace(name: "해정가", category: "해장국", meters: 200, walk: 4),
+    LunchPlace(name: "코끼리한상", category: "한식 정식", meters: 210, walk: 4),
+    LunchPlace(name: "황비홍마라탕 가양점", category: "마라탕", meters: 220, walk: 4),
+    LunchPlace(name: "등촌최월선칼국수", category: "칼국수", meters: 230, walk: 4),
+    LunchPlace(name: "냐항바바바", category: "쌀국수", meters: 230, walk: 4),
+    LunchPlace(name: "포바오 본점", category: "쌀국수", meters: 230, walk: 4),
+    LunchPlace(name: "윤카츠", category: "돈가스", meters: 240, walk: 4),
+    LunchPlace(name: "티아낭", category: "쌀국수", meters: 250, walk: 5),
+    LunchPlace(name: "취선", category: "중식", meters: 290, walk: 5),
+    LunchPlace(name: "개성손만두 등촌점", category: "만두", meters: 310, walk: 6),
+    LunchPlace(name: "오복순대국", category: "순대국", meters: 330, walk: 6),
+    LunchPlace(name: "통통김밥", category: "분식", meters: 340, walk: 6),
+    LunchPlace(name: "SLB샐러드 가양점", category: "샐러드", meters: 350, walk: 6),
+    LunchPlace(name: "명동칼국수 등촌점", category: "칼국수", meters: 350, walk: 6),
+    LunchPlace(name: "가양김치찌개", category: "김치찌개", meters: 410, walk: 8),
+    LunchPlace(name: "대한국수", category: "국수", meters: 500, walk: 9),
+    LunchPlace(name: "김가네 가양역점", category: "분식", meters: 510, walk: 10),
+    LunchPlace(name: "전주명가콩나물해장국", category: "콩나물해장국", meters: 510, walk: 10),
+    LunchPlace(name: "천희수타면", category: "중식", meters: 560, walk: 10),
+    LunchPlace(name: "김밥마리야", category: "분식", meters: 600, walk: 11),
+    LunchPlace(name: "써브웨이 가양역점", category: "샌드위치", meters: 610, walk: 11),
+    LunchPlace(name: "화곡미담분식 강서구청점", category: "분식", meters: 620, walk: 12),
+    LunchPlace(name: "쓰부 화곡본점", category: "중식", meters: 680, walk: 13)
+]
+
+// 고양이가 들어갈 때 남기는 응원 한마디
+let CHEERS = [
+    "오늘도 파이팅이다냥!",
+    "오늘도 응원한다냥!",
+    "충분히 잘하고 있다냥!",
+    "조금만 더 힘내자냥!",
+    "오늘도 수고 많았다냥!",
+    "너는 최고다냥!",
+    "물 한 잔 마시고 하자냥!",
+    "오늘 하루도 멋지다냥!"
+]
+func cheer() -> String { CHEERS.randomElement() ?? "오늘도 파이팅이다냥!" }
 
 // MARK: - 날짜 계산
 
@@ -207,6 +272,21 @@ final class Store: ObservableObject {
     var lastMod: Date? = nil
     var lastDay = ""
     var onAlert: (() -> Void)?
+    var onLunch: (() -> Void)?
+    @Published var lunchPicks: [LunchPlace] = []
+
+    var lunchShownDate: String {
+        get { UserDefaults.standard.string(forKey: "lunchShownDate") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "lunchShownDate") }
+    }
+
+    /// 30곳 중 2곳을 랜덤으로 (방금 나온 곳은 되도록 피해서)
+    func rollLunch() {
+        let prev = Set(lunchPicks.map { $0.name })
+        var pool = LUNCH_PLACES.filter { !prev.contains($0.name) }
+        if pool.count < 2 { pool = LUNCH_PLACES }
+        lunchPicks = Array(pool.shuffled().prefix(2)).sorted { $0.meters < $1.meters }
+    }
 
     var doneDate: String {
         get { UserDefaults.standard.string(forKey: "doneDate") ?? "" }
@@ -244,6 +324,14 @@ final class Store: ObservableObject {
         let key = ymd(now)
         if key != lastDay { lastDay = key; snoozeCount = 0; snoozeUntil = nil; if !testMode { alerting = false } }
         let mins = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
+        // 점심 추천: 평일(쉬는 날 제외) 정해진 시각에 하루 한 번
+        if config.lunch_enabled, !alerting, lunchShownDate != key,
+           isWorkday(day0(now), config.holidays),
+           let lt = hm(config.lunch_time), mins >= lt, mins < lt + 90 {
+            lunchShownDate = key
+            rollLunch()
+            onLunch?()
+        }
         guard !alerting, !doneToday, !todayDue.isEmpty,
               let at = hm(config.notify_at), mins >= at,
               mins < (hm(config.skip_after) ?? 24 * 60) else { return }
@@ -732,14 +820,15 @@ struct PixelBubbleBG: View {
 
 struct PixelButtonStyle: ButtonStyle {
     var primary = false
+    var tint: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
         let down = configuration.isPressed
         return configuration.label
             .font(pixelFont(12))
-            .foregroundColor(primary ? PAPER : INK)
+            .foregroundColor(primary || tint != nil ? PAPER : INK)
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
-            .background(Rectangle().fill(primary ? INK : PAPER))
+            .background(Rectangle().fill(tint ?? (primary ? INK : PAPER)))
             .overlay(Rectangle().stroke(INK, lineWidth: 2))
             .background(Rectangle().fill(SHADE).offset(x: down ? 0 : 3, y: down ? 0 : 3))
             .offset(x: down ? 3 : 0, y: down ? 3 : 0)
@@ -749,7 +838,7 @@ struct PixelButtonStyle: ButtonStyle {
 // MARK: - 고양이 연출
 
 enum Pose { case sit, wave, hop, roll }
-enum BubbleMode: Equatable { case none, alert, info, message(String) }
+enum BubbleMode: Equatable { case none, alert, info, lunch, message(String) }
 enum Phase { case hidden, entering, staying, strolling, farewell, leaving }
 
 final class Director: ObservableObject {
@@ -972,7 +1061,7 @@ struct BubbleView: View {
                     }
                     Button("완료") {
                         store.done()
-                        dir.dismiss("수고했다냥!")
+                        dir.dismiss(cheer())
                     }.buttonStyle(PixelButtonStyle(primary: true))
                 }
                 .padding(.top, 2)
@@ -985,18 +1074,32 @@ struct BubbleView: View {
                     Text(store.doneToday ? "✓ 오늘 보고 끝!" : "\(store.config.notify_at)에 다시 올게냥")
                         .font(pixelFont(12)).foregroundColor(Color(hex: "#6a6a6a"))
                 }
-                Rectangle().fill(INK).frame(height: 2).padding(.vertical, 2)
-                Text("다가오는 보고").font(pixelFont(12, bold: true))
-                ForEach(Array(upcomingList(store.config, from: 1, to: 21).prefix(4))) { u in
-                    HStack(alignment: .top, spacing: 8) {
-                        Text(dateLabel(u.date)).foregroundColor(Color(hex: "#6a6a6a")).frame(width: 64, alignment: .leading)
-                        Text(u.items.map { $0.name }.joined(separator: ", ")).fixedSize(horizontal: false, vertical: true)
-                    }.font(pixelFont(12))
-                }
                 HStack(spacing: 8) {
                     Button("설정") { onSettings() }.buttonStyle(PixelButtonStyle())
                     Spacer()
-                    Button("들어가") { dir.dismiss("또 올게냥~") }.buttonStyle(PixelButtonStyle(primary: true))
+                    Button("들어가") { dir.dismiss(cheer()) }.buttonStyle(PixelButtonStyle(primary: true))
+                }
+                .padding(.top, 2)
+            case .lunch:
+                Text("오늘 점심 뭐 먹냥?").font(pixelFont(12, bold: true))
+                Text("회사 근처 700m 맛집 \(LUNCH_PLACES.count)곳 중 2곳 랜덤")
+                    .font(pixelFont(11)).foregroundColor(Color(hex: "#6a6a6a"))
+                ForEach(store.lunchPicks) { p in
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("· \(p.name)").font(pixelFont(12, bold: true))
+                            Text("\(p.category) · 도보 \(p.walk)분 · 약 \(p.meters)m")
+                                .font(pixelFont(11)).foregroundColor(Color(hex: "#6a6a6a"))
+                        }
+                        Spacer(minLength: 4)
+                        Button("N지도") { if let u = p.naverURL { NSWorkspace.shared.open(u) } }
+                            .buttonStyle(PixelButtonStyle(tint: Color(hex: "#03c75a")))
+                    }
+                }
+                HStack(spacing: 8) {
+                    Button("다시 추천") { store.rollLunch() }.buttonStyle(PixelButtonStyle())
+                    Spacer()
+                    Button("들어가") { dir.dismiss(cheer()) }.buttonStyle(PixelButtonStyle(primary: true))
                 }
                 .padding(.top, 2)
             case .message(let m):
@@ -1046,9 +1149,10 @@ struct PetView: View {
             }
             .contextMenu {
                 Button("오늘 보고 보기") { dir.summon(.info) }
+                Button("점심 추천") { store.rollLunch(); dir.summon(.lunch) }
                 Button("설정 열기") { onSettings() }
                 Button("알림 테스트") { store.test() }
-                Button("들어가 있기") { dir.dismiss(nil) }
+                Button("들어가 있기") { dir.dismiss(cheer()) }
             }
             if dir.bubble != .none {
                 BubbleView(store: store, dir: dir, onSettings: onSettings)
@@ -1267,6 +1371,16 @@ struct SettingsView: View {
                             .padding(6)
                         }
 
+                        GroupBox(label: Text("점심 추천").font(.headline)) {
+                            HStack(spacing: 10) {
+                                Toggle("평일마다 점심 추천 받기", isOn: $draft.lunch_enabled)
+                                Text("시각").foregroundColor(.secondary).padding(.leading, 8)
+                                TextField("11:40", text: $draft.lunch_time).frame(width: 64)
+                                Spacer()
+                            }
+                            .padding(6)
+                        }
+
                         GroupBox(label: Text("고양이").font(.headline)) {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 74), spacing: 8)], spacing: 8) {
                                 ForEach(COATS, id: \.key) { c in
@@ -1397,6 +1511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dir.onMove = { [weak self] in self?.place() }
         dir.onShow = { [weak self] in self?.fit(); self?.panel.orderFrontRegardless() }
         dir.onHide = { [weak self] in self?.panel.orderOut(nil) }
+        store.onLunch = { [weak self] in self?.dir.summon(.lunch) }
         store.onAlert = { [weak self] in
             NSSound(named: "Glass")?.play()
             self?.dir.summon(.alert)
@@ -1488,9 +1603,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(ver)
         menu.addItem(.separator())
         menu.addItem(menuItem("오늘 보고 보기", #selector(showInfo)))
+        menu.addItem(menuItem("점심 추천", #selector(showLunch)))
         menu.addItem(menuItem("알림 테스트", #selector(testAlert)))
         menu.addItem(menuItem("설정…", #selector(settingsAction)))
-        menu.addItem(menuItem("업데이트 확인", #selector(manualUpdate)))
+        menu.addItem(menuItem("업데이트 하기", #selector(manualUpdate)))
         menu.addItem(.separator())
         menu.addItem(menuItem("보고냥 종료", #selector(quit)))
         statusItem.menu = menu
@@ -1503,6 +1619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func showInfo() { dir.summon(.info) }
+    @objc func showLunch() { store.rollLunch(); dir.summon(.lunch) }
     @objc func testAlert() { store.test() }
     @objc func settingsAction() { openSettings() }
     @objc func quit() { NSApp.terminate(nil) }
