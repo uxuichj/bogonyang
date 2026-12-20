@@ -1115,6 +1115,20 @@ struct ReminderEditor: View {
         })
     }
 
+    // 생략 조건: 여러 개 선택
+    func skipBinding(_ name: String) -> Binding<Bool> {
+        Binding(get: { (r.skip_if_due ?? []).contains(name) }, set: { on in
+            var list = r.skip_if_due ?? []
+            if on { if !list.contains(name) { list.append(name) } } else { list.removeAll { $0 == name } }
+            r.skip_if_due = list.isEmpty ? nil : list
+        })
+    }
+
+    var skipLabel: String {
+        let list = r.skip_if_due ?? []
+        return list.isEmpty ? "없음" : list.joined(separator: ", ")
+    }
+
     var dayNum: Binding<Int> {
         Binding(get: { Int(r.day ?? "") ?? 1 }, set: { r.day = String($0) })
     }
@@ -1181,12 +1195,22 @@ struct ReminderEditor: View {
                 HStack { label("메모"); TextField("예: 실적 시트 첨부", text: opt(\.note)) }
                 HStack {
                     label("생략")
-                    Picker("", selection: Binding(get: { r.skip_if_due?.first ?? "" },
-                                                  set: { r.skip_if_due = $0.isEmpty ? nil : [$0] })) {
-                        Text("없음").tag("")
-                        ForEach(others, id: \.self) { n in Text("'\(n)' 있는 날엔 생략").tag(n) }
+                    Menu {
+                        if others.isEmpty { Text("다른 보고가 없어요") }
+                        ForEach(others, id: \.self) { n in
+                            Toggle(n, isOn: skipBinding(n))
+                        }
+                        if !(r.skip_if_due ?? []).isEmpty {
+                            Divider()
+                            Button("모두 해제") { r.skip_if_due = nil }
+                        }
+                    } label: {
+                        Text(skipLabel)
                     }
-                    .labelsHidden()
+                    .fixedSize()
+                    Text("이 보고가 있는 날엔 생략 (여러 개 선택 가능)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
                 }
             }
             .padding(6)
